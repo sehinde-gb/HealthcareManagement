@@ -1,6 +1,6 @@
 public class Patient
 {
-    public string NHSNumber { get; }
+    public string NHSNumber { get; private set; }
     public string FirstName { get; private set; }
 
     public string LastName { get; private set; }
@@ -12,6 +12,13 @@ public class Patient
         {
             throw new ArgumentException("NHSNumber is required");
         }
+
+        if (nhsNumber.Length != 10 || !nhsNumber.All(char.IsDigit))
+        {
+            throw new ArgumentException("NHSNumber must contain exactly 10 digits");
+        }
+
+
         NHSNumber = nhsNumber;
 
         if (string.IsNullOrWhiteSpace(firstName))
@@ -27,6 +34,14 @@ public class Patient
         LastName = lastName;
     }
 
+
+    // ADD THIS CONSTRUCTOR HERE
+    private Patient()
+    {
+        NHSNumber = "";
+        FirstName = "";
+        LastName = "";
+    }
 
     public void ChangeName(string newFirstName, string newLastName)
     {

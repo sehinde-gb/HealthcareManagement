@@ -1,4 +1,4 @@
-public class PatientRegistry
+public class PatientRegistry : IPatientRepository
 {
     private readonly List<Patient> _patients = new();
     public IReadOnlyList<Patient> Patients => _patients;
@@ -9,7 +9,7 @@ public class PatientRegistry
         if (_patients.Any(
             p => p.NHSNumber == patient.NHSNumber))
         {
-            throw new ArgumentException("NHS Number already exists");
+            throw new DuplicatePatientException("NHS Number already exists");
         }
 
         _patients.Add(patient);
@@ -37,6 +37,17 @@ public class PatientRegistry
             throw new ArgumentException("Patient not found");
         }
 
+        _patients.Remove(patient);
+    }
+
+
+    public void SaveChanges()
+    {
+       
+    }
+
+    public void RemovePatient(Patient patient)
+    {
         _patients.Remove(patient);
     }
 }
