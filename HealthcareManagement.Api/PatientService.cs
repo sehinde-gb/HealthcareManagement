@@ -50,5 +50,10 @@ public class PatientService : IPatientService
         }
 
         _patientRepository.RemovePatient(patient);
+
+        _patientRepository.SaveChanges();
     }
+
+
+    
 }
