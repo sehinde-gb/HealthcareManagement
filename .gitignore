@@ -484,3 +484,5 @@ $RECYCLE.BIN/
 *.swp
 # Local SQLite database
 *.db
+# Local InterSystems ObjectScript VS Code configuration
+HealthcareManagement.Data/.vscode/settings.json
