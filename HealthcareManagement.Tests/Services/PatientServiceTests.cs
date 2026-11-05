@@ -304,5 +304,15 @@ public class PatientServiceTests
         Assert.Equal(
             "9434765919",
             fakeRepository.AddedPatient?.NHSNumber);
+        /*
+            ASSERT — PERSISTENCE REQUEST
+
+            The repository stages the new Patient, but the application
+            service is responsible for requesting that changes are saved.
+
+            Verify that PatientService called SaveChanges().
+        */
+        Assert.True(
+            fakeRepository.SaveChangesCalled);
     }
 }

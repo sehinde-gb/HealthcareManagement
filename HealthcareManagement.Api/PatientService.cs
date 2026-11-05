@@ -19,7 +19,13 @@ public class PatientService : IPatientService
 
     public void RegisterPatient(Patient patient)
     {
+        // Ask the repository to add the patient to the
+        // Entity Framework Core change tracker.
         _patientRepository.AddPatient(patient);
+
+        // Persist the new patient to the database.
+        // The application service owns the SaveChanges decision.
+        _patientRepository.SaveChanges();
     }
 
     public void ChangePatientName(string nhsNumber, string newFirstName, string newLastName)

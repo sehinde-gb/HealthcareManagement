@@ -1,10 +1,10 @@
+
 using System;
 
 namespace HealthcareManagement.Data;
 
 public class PatientRepository : IPatientRepository
 {
-
     private readonly HealthcareDbContext _healthcareDbContext;
 
     // Constructor
@@ -14,22 +14,25 @@ public class PatientRepository : IPatientRepository
     }
 
     public void AddPatient(Patient patient)
-{
-    if (_healthcareDbContext.Patients.Any(
-        p => p.NHSNumber == patient.NHSNumber))
     {
-        throw new DuplicatePatientException("NHS Number already exists");
+        // Check whether a patient with this NHS number already exists.
+        if (_healthcareDbContext.Patients.Any(
+            p => p.NHSNumber == patient.NHSNumber))
+        {
+            throw new DuplicatePatientException(
+                "NHS Number already exists");
+        }
+
+        // Stage the new patient in the EF Core change tracker.
+        // Do not save here: the application service owns SaveChanges().
+        _healthcareDbContext.Patients.Add(patient);
     }
 
-    _healthcareDbContext.Patients.Add(patient);
-    _healthcareDbContext.SaveChanges();
-}
     public Patient? FindPatient(string nhsNumber)
     {
         return _healthcareDbContext.Patients.FirstOrDefault(
             p => p.NHSNumber == nhsNumber);
     }
-
 
     public void SaveChanges()
     {
@@ -38,8 +41,10 @@ public class PatientRepository : IPatientRepository
 
     public void RemovePatient(Patient patient)
     {
-         _healthcareDbContext.Patients.Remove(patient);
-         _healthcareDbContext.SaveChanges();
-    }
+        // Mark the patient for deletion in the EF Core change tracker.
+        _healthcareDbContext.Patients.Remove(patient);
 
+        // Do not save here.
+        // PatientService owns the decision to persist the deletion.
+    }
 }
