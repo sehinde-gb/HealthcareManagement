@@ -629,29 +629,34 @@ public class PatientApiTests
             response.StatusCode);
 
 
+
         /*
             RESPONSE DESERIALIZATION
             ========================
 
-            The API sends the Patient across HTTP as JSON.
+            The API sends a PatientResponse DTO across HTTP as JSON.
 
-            ReadFromJsonAsync<Patient>() performs the reverse direction
-            of serialization:
+            ReadFromJsonAsync<PatientResponse>() performs the reverse
+            direction of serialization:
 
                 HTTP response
-                      ↓
+                      |
                     JSON
-                      ↓
+                      |
                 DESERIALIZE
-                      ↓
-                Patient C# object
+                      |
+                PatientResponse C# object
 
-            returnedPatient therefore holds a C# Patient object created
-            from the JSON response body.
+            returnedPatient therefore holds a PatientResponse object
+            created from the JSON response body.
+
+            This verifies the public API response contract rather
+            than deserializing the response into the Patient domain entity.
         */
-        Patient? returnedPatient =
+        PatientResponse? returnedPatient =
             await response.Content
-                .ReadFromJsonAsync<Patient>();
+                .ReadFromJsonAsync<PatientResponse>();
+
 
 
         Assert.NotNull(returnedPatient);

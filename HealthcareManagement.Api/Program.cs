@@ -355,21 +355,35 @@ app.UseAuthorization();
 
 // Retrieve a patient by NHS number.
 // The caller must be authenticated.
+
 app.MapGet("/patients/{nhsNumber}", (
     string nhsNumber,
     IPatientService patientService) =>
 {
+    // Ask the application service to find the patient.
     Patient? foundPatient =
         patientService.FindPatient(nhsNumber);
 
+    // Preserve the existing 404 response if the patient does not exist.
     if (foundPatient == null)
     {
         return Results.NotFound();
     }
 
-    return Results.Ok(foundPatient);
+    // Map the Patient domain entity into the public response DTO.
+    // Only the explicitly selected properties will be returned.
+    PatientResponse response = new PatientResponse
+    {
+        NHSNumber = foundPatient.NHSNumber,
+        FirstName = foundPatient.FirstName,
+        LastName = foundPatient.LastName
+    };
+
+    // Return the response DTO rather than the domain entity.
+    return Results.Ok(response);
 })
 .RequireAuthorization();
+
 
 /*
     REGISTER PATIENT
