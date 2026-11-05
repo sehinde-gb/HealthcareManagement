@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Net;
 using HealthcareManagement.Api;
 using System.Net.Http.Json;
+using System;
 
 namespace HealthcareManagement.Tests.ApiIntegration;
 
@@ -77,8 +78,16 @@ public class PatientApiTests
 
             at the end of Program.cs.
         */
+
+        /*
+            Use our dedicated test application factory.
+
+            This supplies the test JWT signing key
+            without relying on development User Secrets.
+        */
+
         var factory =
-            new WebApplicationFactory<Program>();
+            new TestApiFactory();
 
 
         /*
@@ -183,8 +192,50 @@ public class PatientApiTests
 
             are what actually send requests.
         */
-        var client =
-            testFactory.CreateClient();
+       /*
+        CREATE AN AUTHENTICATED TEST CLIENT
+        ===================================
+
+        CreateClient() creates an HttpClient connected
+        to our test API.
+
+        GenerateToken() creates a signed JWT representing
+        an authenticated regular user.
+
+        DefaultRequestHeaders.Authorization adds that
+        JWT to subsequent requests from this client.
+
+        The API will still validate the JWT normally.
+    */
+
+    var client =
+        testFactory.CreateClient();
+
+        /*
+            AUTHENTICATE THE GET REQUEST
+            ============================
+
+            Generate a JWT representing an authenticated
+            regular user.
+
+            TestJwtTokenGenerator signs the token using
+            our automated-test signing key.
+
+            The JWT authentication handler validates the
+            token using the matching key configured through
+            TestApiFactory.
+
+            GET /patients/{nhsNumber} requires authentication,
+            but does not require the Administrator role.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
+
 
 
         /*
@@ -290,8 +341,12 @@ public class PatientApiTests
             };
 
 
+       /*
+        Use the dedicated test API factory so JWT
+        validation uses the automated-test signing key.
+        */
         var factory =
-            new WebApplicationFactory<Program>();
+            new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -333,6 +388,27 @@ public class PatientApiTests
 
         var client =
             testFactory.CreateClient();
+
+
+        /*
+            AUTHENTICATE THE TEST REQUEST
+            =============================
+
+            Generate a JWT signed with our automated-test key.
+
+            The API's JWT authentication handler will validate
+            this token using the matching key supplied by TestApiFactory.
+
+            POST /patients requires an authenticated user.
+            An Administrator role is not required.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
 
 
         /*
@@ -444,8 +520,18 @@ public class PatientApiTests
     [Fact]
     public async Task GetPatient_ExistingPatient_ReturnsOk()
     {
-        var factory =
-            new WebApplicationFactory<Program>();
+      /*
+            AUTHENTICATED API TEST FACTORY
+            ==============================
+
+            Use TestApiFactory to supply the automated-test
+            JWT signing key through application configuration.
+
+            This keeps our integration test independent
+            of the development User Secrets signing key.
+        */
+
+        var factory = new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -510,6 +596,26 @@ public class PatientApiTests
         var client =
             testFactory.CreateClient();
 
+    /*
+        AUTHENTICATE THE GET REQUEST
+        ============================
+
+        Generate a JWT signed with the automated-test key.
+
+        The JWT authentication handler uses the matching
+        signing key configured through TestApiFactory.
+
+        GET /patients/{nhsNumber} requires authentication,
+        but does not require the Administrator role.
+    */
+
+    string jwt = TestJwtTokenGenerator.GenerateToken();
+
+    client.DefaultRequestHeaders.Authorization =
+        new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            jwt);
+
 
         // ACT — send the HTTP GET request.
         var response =
@@ -572,8 +678,18 @@ public class PatientApiTests
     [Fact]
     public async Task ChangePatientName_ExistingPatient_ReturnsNoContent()
     {
-        var factory =
-            new WebApplicationFactory<Program>();
+        /*
+            AUTHENTICATED API TEST FACTORY
+            ==============================
+
+            Use TestApiFactory to supply the automated-test
+            JWT signing key through application configuration.
+
+            This allows the JWT authentication handler to
+            validate tokens generated by our test code.
+        */
+
+        var factory = new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -637,6 +753,25 @@ public class PatientApiTests
         var client =
             testFactory.CreateClient();
 
+        /*
+            AUTHENTICATE THE PUT REQUEST
+            ============================
+
+            Generate a JWT signed with the automated-test key.
+
+            The JWT authentication handler will validate this
+            token using the matching key from TestApiFactory.
+
+            PUT /patients/{nhsNumber}/name requires an
+            authenticated user, but not the Administrator role.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
 
         /*
             This request describes the desired new name.
@@ -733,8 +868,18 @@ public class PatientApiTests
     [Fact]
     public async Task DeletePatient_ExistingPatient_ReturnsNoContent()
     {
-        var factory =
-            new WebApplicationFactory<Program>();
+       /*
+            AUTHENTICATED API TEST FACTORY
+            ==============================
+
+            Use TestApiFactory to supply the automated-test
+            JWT signing key through application configuration.
+
+            This allows the JWT authentication handler to
+            validate the Administrator token used by this test.
+        */
+
+        var factory = new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -794,6 +939,29 @@ public class PatientApiTests
         var client =
             testFactory.CreateClient();
 
+        /*
+            AUTHENTICATE AND AUTHORIZE THE DELETE REQUEST
+            ==============================================
+
+            DELETE /patients/{nhsNumber} requires the
+            Administrator role.
+
+            Generate a JWT signed with our automated-test key
+            and containing the Administrator role claim.
+
+            The JWT authentication handler validates the token.
+
+            The authorization system then checks whether the
+            authenticated user has the Administrator role.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken(
+            role: "Administrator");
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
 
         /*
             ACT
@@ -853,8 +1021,18 @@ public class PatientApiTests
     [Fact]
     public async Task PostPatient_InvalidPatient_ReturnsBadRequest()
     {
-        var factory =
-            new WebApplicationFactory<Program>();
+        /*
+            AUTHENTICATED API TEST FACTORY
+            ==============================
+
+            Use TestApiFactory to supply the automated-test
+            JWT signing key through application configuration.
+
+            This allows the test to authenticate successfully
+            before checking the API's patient validation rules.
+        */
+
+        var factory = new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -905,6 +1083,26 @@ public class PatientApiTests
         var client =
             testFactory.CreateClient();
 
+        /*
+            AUTHENTICATE THE INVALID-PATIENT POST REQUEST
+            =============================================
+
+            Generate a valid JWT using our automated-test
+            signing key.
+
+            Authentication must succeed so that this test
+            can examine the application's patient validation.
+
+            The expected HTTP 400 response must result from
+            invalid patient data, not failed authentication.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
 
         /*
             REPRESENTATIVE INVALID INPUT
@@ -961,8 +1159,19 @@ public class PatientApiTests
     [Fact]
     public async Task PostPatient_DuplicatePatient_ReturnsConflict()
     {
-        var factory =
-            new WebApplicationFactory<Program>();
+        /*
+            AUTHENTICATED API TEST FACTORY
+            ==============================
+
+            Use TestApiFactory to supply the automated-test
+            JWT signing key through application configuration.
+
+            This allows authentication to succeed before
+            the API checks for an existing patient and
+            returns HTTP 409 Conflict.
+        */
+
+        var factory = new TestApiFactory();
 
         var testFactory =
             factory.WithWebHostBuilder(builder =>
@@ -1024,6 +1233,30 @@ public class PatientApiTests
         var client =
             testFactory.CreateClient();
 
+        /*
+            AUTHENTICATE THE DUPLICATE-PATIENT POST REQUEST
+            ===============================================
+
+            Generate a valid JWT signed with our automated-test
+            signing key.
+
+            The JWT authentication handler will validate this
+            token using the matching key from TestApiFactory.
+
+            Authentication must succeed before the application
+            can check whether the patient already exists.
+
+            The expected HTTP 409 Conflict must result from
+            the duplicate-patient business rule, not from
+            failed authentication.
+        */
+
+        string jwt = TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
 
         /*
             Now create a registration request containing the SAME
@@ -1072,5 +1305,619 @@ public class PatientApiTests
         Assert.Equal(
             HttpStatusCode.Conflict,
             response.StatusCode);
+    }
+
+
+    /*
+    SECURITY TEST — REQUEST WITHOUT JWT
+    ===================================
+
+    PURPOSE
+    -------
+
+    Verify that the API rejects a request to a protected
+    patient endpoint when no JWT is supplied.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    The client is a visitor approaching a secure building.
+
+    The JWT authentication handler is the security guard.
+
+    The visitor has no security pass (JWT).
+
+    The guard must refuse entry.
+
+    EXPECTED RESULT
+    ---------------
+
+    HTTP 401 Unauthorized.
+
+    This test checks authentication, not whether the
+    requested patient exists in the database.
+*/
+
+    [Fact]
+    public async Task GetPatient_WithoutJwt_ReturnsUnauthorized()
+    {
+        /*
+            ARRANGE
+
+            Create the API using our dedicated test factory.
+
+            The factory provides the test signing key and
+            starts the application in an isolated test host.
+        */
+
+        using var factory = new TestApiFactory();
+
+        using var client = factory.CreateClient();
+
+        /*
+            IMPORTANT
+
+            Do not generate a JWT.
+
+            Do not add an Authorization header.
+
+            We deliberately want an unauthenticated request.
+        */
+
+        /*
+            ACT
+
+            Attempt to access a protected patient endpoint.
+        */
+
+        var response =
+            await client.GetAsync("/patients/9434765919");
+
+        /*
+            ASSERT
+
+            Authentication must reject the request.
+
+            The expected response is HTTP 401 Unauthorized.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            response.StatusCode);
+    }
+
+    /*
+    SECURITY TEST — INVALID JWT SIGNATURE
+    =====================================
+
+    PURPOSE
+    -------
+
+    Verify that the API rejects a JWT signed using
+    a different key from the one it trusts.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    The visitor presents a security pass (JWT).
+
+    The pass has the expected structure, but its
+    signature was produced using an untrusted key.
+
+    The security guard (JWT authentication handler)
+    must reject the pass.
+
+    EXPECTED RESULT
+    ---------------
+
+    HTTP 401 Unauthorized.
+*/
+
+/*
+    SECURITY TEST — DEVELOPMENT TOKEN ENDPOINT
+    MUST NOT BE AVAILABLE IN PRODUCTION
+    ==========================================
+
+    PURPOSE
+    -------
+
+    Verify that the temporary Administrator JWT
+    generation endpoint is not registered when
+    the application runs in Production.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    During development, we have a temporary desk
+    that issues Administrator security passes.
+
+    In Production, that desk must not exist.
+
+    This test checks that the desk is absent.
+
+    EXPECTED RESULT
+    ---------------
+
+    HTTP 404 Not Found.
+
+    This means ASP.NET Core has no matching
+    registered endpoint for the requested URL.
+*/
+
+
+/*
+    PRODUCTION SECURITY TEST
+    ========================
+
+    Verify that all development-only JWT token
+    generation endpoints are unavailable when
+    the application runs in Production.
+
+    These endpoints generate synthetic tokens
+    without authenticating the caller.
+
+    They must never be exposed in Production.
+
+    Expected HTTP response for each endpoint:
+    404 Not Found.
+*/
+
+    [Fact]
+    public async Task DevelopmentTokenEndpoints_ProductionEnvironment_ReturnNotFound()
+    {
+        // Create our custom API integration test factory.
+        // It supplies the automated-test JWT configuration.
+        using var factory = new TestApiFactory();
+
+        /*
+            Create a test host configured for Production.
+
+            This overrides the normal Development environment
+            without starting the manually hosted API.
+        */
+
+        using var productionFactory =
+            factory.WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting(
+                    Microsoft.AspNetCore.Hosting.WebHostDefaults.EnvironmentKey,
+                    "Production");
+            });
+
+        // Start the in-memory Production test application.
+        using var client = productionFactory.CreateClient();
+
+        /*
+            TEST 1: Regular JWT token endpoint.
+
+            Production must not allow callers to generate
+            synthetic regular-user tokens.
+        */
+
+        var regularTokenResponse =
+            await client.GetAsync("/dev/token");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            regularTokenResponse.StatusCode);
+
+        /*
+            TEST 2: Expired JWT token endpoint.
+
+            This is a learning and testing endpoint,
+            not a Production API feature.
+        */
+
+        var expiredTokenResponse =
+            await client.GetAsync("/dev/expired-token");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            expiredTokenResponse.StatusCode);
+
+        /*
+            TEST 3: Administrator JWT token endpoint.
+
+            This is particularly important because the
+            endpoint generates privileged Administrator tokens.
+        */
+
+        var administratorTokenResponse =
+            await client.GetAsync("/dev/admin-token");
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            administratorTokenResponse.StatusCode);
+    }
+
+
+    [Fact]
+    public async Task GetPatient_InvalidJwtSignature_ReturnsUnauthorized()
+    {
+        /*
+            ARRANGE
+
+            Start the API using our dedicated test factory.
+
+            TestApiFactory configures the API to trust
+            TestJwtSettings.SigningKey.
+        */
+
+        using var factory = new TestApiFactory();
+
+        using var client = factory.CreateClient();
+
+        /*
+            Generate a JWT using a DIFFERENT signing key.
+
+            This key is deliberately not the key trusted
+            by the API.
+
+            It is test-only data, not a production secret.
+        */
+
+        string invalidJwt =
+            TestJwtTokenGenerator.GenerateToken(
+                signingKeyOverride:
+                    "Different-Automated-Test-Signing-Key-2026-Only!");
+
+        /*
+            Attach the invalid-signature JWT to the request.
+
+            The request still uses the Bearer authentication
+            scheme, but the signature must fail verification.
+        */
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                invalidJwt);
+
+        /*
+            ACT
+
+            Attempt to retrieve a patient using the JWT
+            with the untrusted signature.
+        */
+
+        var response =
+            await client.GetAsync("/patients/9434765919");
+
+        /*
+            ASSERT
+
+            The JWT authentication handler must reject
+            the invalid signature.
+
+            The expected response is HTTP 401 Unauthorized.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            response.StatusCode);
+    }
+
+    /*
+    SECURITY TEST — EXPIRED JWT
+    ===========================
+
+    PURPOSE
+    -------
+
+    Verify that the API rejects a JWT whose
+    expiration time has passed.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    The visitor presents a genuine security pass.
+
+    The signature is valid, but the pass has expired.
+
+    The security guard must refuse entry.
+
+    EXPECTED RESULT
+    ---------------
+
+    HTTP 401 Unauthorized.
+*/
+
+    [Fact]
+    public async Task GetPatient_ExpiredJwt_ReturnsUnauthorized()
+    {
+        /*
+            ARRANGE
+
+            Create the API using our dedicated test factory.
+
+            The API trusts the normal automated-test
+            JWT signing key.
+        */
+
+        using var factory = new TestApiFactory();
+
+        using var client = factory.CreateClient();
+
+        /*
+            CREATE AN EXPIRED JWT
+            =====================
+
+            The token became valid 30 minutes ago.
+
+            The token expired 20 minutes ago.
+
+            This is well beyond the default five-minute
+            clock tolerance used during JWT validation.
+
+            Both times are calculated from the same
+            UTC reference to ensure consistency.
+        */
+
+        DateTime now = DateTime.UtcNow;
+
+        string expiredJwt =
+            TestJwtTokenGenerator.GenerateToken(
+                notBeforeOverride: now.AddMinutes(-30),
+                expiresOverride: now.AddMinutes(-20));
+
+        /*
+            Attach the expired JWT to the HTTP request.
+
+            The token has a genuine signature, but
+            its validity period has ended.
+        */
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                expiredJwt);
+
+        /*
+            ACT
+
+            Attempt to retrieve a patient using
+            the expired JWT.
+        */
+
+        var response =
+            await client.GetAsync("/patients/9434765919");
+
+        /*
+            ASSERT
+
+            The JWT authentication handler must
+            reject the expired token.
+
+            Expected response: HTTP 401 Unauthorized.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            response.StatusCode);
+    }
+
+    /*
+    SECURITY TEST — REGULAR USER CANNOT DELETE PATIENT
+    ==================================================
+
+    PURPOSE
+    -------
+
+    Verify that a user with a valid JWT but without
+    the Administrator role cannot delete a patient.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    The visitor presents a genuine, unexpired pass.
+
+    The security guard authenticates the visitor.
+
+    However, the visitor attempts to enter an
+    Administrator-only area.
+
+    The authorization system checks the visitor's
+    permissions and refuses access.
+
+    EXPECTED RESULT
+    ---------------
+
+    HTTP 403 Forbidden.
+
+    This is different from HTTP 401 Unauthorized:
+
+        401 = Authentication failed or is missing.
+        403 = Authentication succeeded, but the
+              required permission is missing.
+*/
+
+    /*
+    SECURITY TEST — FORBIDDEN DELETE MUST NOT REMOVE PATIENT
+    ========================================================
+
+    Verify two separate security requirements:
+
+    1. A regular user cannot delete a patient.
+       Expected HTTP response: 403 Forbidden.
+
+    2. The patient remains in the database after
+       the rejected DELETE request.
+
+    SECURITY GUARD METAPHOR
+    -----------------------
+
+    A visitor presents a genuine security pass.
+
+    The guard recognises the visitor but refuses
+    access to the Administrator-only records room.
+
+    We then inspect the records room to confirm
+    that the patient record is still present.
+*/
+
+    [Fact]
+    public async Task DeletePatient_RegularUser_ReturnsForbidden()
+    {
+        /*
+            ARRANGE — Create the test API factory.
+        */
+
+        using var factory = new TestApiFactory();
+
+        /*
+            Override the application's database registration.
+
+            This directs the API to our disposable SQLite
+            integration-test database rather than the
+            normal development database.
+        */
+
+        using var testFactory =
+            factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor =
+                        services.SingleOrDefault(
+                            service =>
+                                service.ServiceType ==
+                                typeof(
+                                    DbContextOptions<
+                                        HealthcareDbContext>));
+
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<HealthcareDbContext>(
+                        options =>
+                        {
+                            options.UseSqlite(
+                                "Data Source=api-integration-test.db");
+                        });
+                });
+            });
+
+        /*
+            ARRANGE — Prepare the test database.
+
+            Delete and recreate the disposable database
+            so that this test starts with a known state.
+        */
+
+        using (var setupScope = testFactory.Services.CreateScope())
+        {
+            var setupContext =
+                setupScope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            setupContext.Database.EnsureDeleted();
+            setupContext.Database.EnsureCreated();
+
+            /*
+                Create a patient that the regular user
+                will attempt to delete.
+            */
+
+            var patient =
+                new Patient(
+                    "9434765919",
+                    "Sarah",
+                    "Jones");
+
+            var repository =
+                new PatientRepository(setupContext);
+
+            repository.AddPatient(patient);
+            repository.SaveChanges();
+
+            /*
+                Confirm the patient exists before
+                sending the HTTP DELETE request.
+            */
+
+            var existingPatient =
+                repository.FindPatient("9434765919");
+
+            Assert.NotNull(existingPatient);
+        }
+
+        /*
+            ARRANGE — Create an HTTP client.
+
+            Generate a valid JWT without the
+            Administrator role.
+        */
+
+        using var client = testFactory.CreateClient();
+
+        string regularUserJwt =
+            TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                regularUserJwt);
+
+        /*
+            ACT — Attempt to delete the patient.
+
+            Authentication should succeed.
+
+            Authorization should fail because the
+            JWT does not contain the Administrator role.
+        */
+
+        var response =
+            await client.DeleteAsync("/patients/9434765919");
+
+        /*
+            ASSERT 1 — Check the HTTP response.
+
+            The API must reject the request with
+            HTTP 403 Forbidden.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            response.StatusCode);
+
+        /*
+            ASSERT 2 — Verify the persisted database state.
+
+            Create a NEW dependency-injection scope.
+
+            This gives us a fresh HealthcareDbContext
+            rather than reusing the context that created
+            the patient.
+
+            We want to check the database after the
+            rejected HTTP request.
+        */
+
+        using (var verificationScope =
+            testFactory.Services.CreateScope())
+        {
+            var verificationContext =
+                verificationScope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            var verificationRepository =
+                new PatientRepository(verificationContext);
+
+            var patientAfterRejectedDelete =
+                verificationRepository.FindPatient("9434765919");
+
+            /*
+                The patient must still exist.
+
+                If the DELETE request somehow removed
+                the patient, FindPatient would return null
+                and this assertion would fail.
+            */
+
+            Assert.NotNull(patientAfterRejectedDelete);
+        }
     }
 }
