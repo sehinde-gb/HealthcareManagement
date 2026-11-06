@@ -428,9 +428,18 @@ app.MapPost("/patients", (
 
         patientService.RegisterPatient(patient);
 
+        // Map the registered Patient domain entity in to the public response DTO
+        PatientResponse response = new PatientResponse
+        {
+          NHSNumber = patient.NHSNumber,
+          FirstName = patient.FirstName,
+          LastName = patient.LastName
+        };
+
+        // Return HTTP 201 Created with the patient's URI and the public response DTO.
         return Results.Created(
             $"/patients/{patient.NHSNumber}",
-            patient);
+            response);
     }
     catch (DuplicatePatientException ex)
     {

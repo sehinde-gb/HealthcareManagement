@@ -456,6 +456,39 @@ public class PatientApiTests
             HttpStatusCode.Created,
             response.StatusCode);
 
+        /*
+            VERIFY THE POST RESPONSE DTO
+            ============================
+
+            The API returns HTTP 201 Created with a JSON
+            response body representing PatientResponse.
+
+            ReadFromJsonAsync<PatientResponse>() deserializes
+            that JSON into a new PatientResponse C# object.
+
+            This verifies the public HTTP response separately
+            from the database persistence verification below.
+        */
+        PatientResponse? returnedPatient =
+            await response.Content
+                .ReadFromJsonAsync<PatientResponse>();
+
+        // Verify that the response contained a patient DTO.
+        Assert.NotNull(returnedPatient);
+
+        // Verify the three properties exposed by the API.
+        Assert.Equal(
+            "9434765919",
+            returnedPatient.NHSNumber);
+
+        Assert.Equal(
+            "Sarah",
+            returnedPatient.FirstName);
+
+        Assert.Equal(
+            "Jones",
+            returnedPatient.LastName);
+
 
         /*
             INDEPENDENT PERSISTENCE VERIFICATION
