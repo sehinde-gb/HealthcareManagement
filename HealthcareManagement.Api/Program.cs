@@ -372,16 +372,14 @@ app.MapGet("/patients/{nhsNumber}", (
 
     // Map the Patient domain entity into the public response DTO.
     // Only the explicitly selected properties will be returned.
-    PatientResponse response = new PatientResponse
-    {
-        NHSNumber = foundPatient.NHSNumber,
-        FirstName = foundPatient.FirstName,
-        LastName = foundPatient.LastName
-    };
+    // Convert the Patient domain entity into the public API response DTO.
+    // The mapping rules are centralised in PatientMapper.
+    PatientResponse response =
+        PatientMapper.ToResponse(foundPatient);
 
-    // Return the response DTO rather than the domain entity.
-    return Results.Ok(response);
-})
+        // Return the response DTO rather than the domain entity.
+        return Results.Ok(response);
+    })
 .RequireAuthorization();
 
 
@@ -428,24 +426,21 @@ app.MapPost("/patients", (
 
         patientService.RegisterPatient(patient);
 
-        // Map the registered Patient domain entity in to the public response DTO
-        PatientResponse response = new PatientResponse
-        {
-          NHSNumber = patient.NHSNumber,
-          FirstName = patient.FirstName,
-          LastName = patient.LastName
-        };
+        // Convert the registered Patient domain entity into the public API response DTO.
+        // Reuse the same mapping rules as the GET endpoint.
+        PatientResponse response =
+            PatientMapper.ToResponse(patient);
 
         // Return HTTP 201 Created with the patient's URI and the public response DTO.
         return Results.Created(
             $"/patients/{patient.NHSNumber}",
             response);
     }
-    catch (DuplicatePatientException ex)
+        catch (DuplicatePatientException ex)
     {
         return Results.Conflict(ex.Message);
     }
-    catch (ArgumentException ex)
+        catch (ArgumentException ex)
     {
         return Results.BadRequest(ex.Message);
     }
