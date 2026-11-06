@@ -34,8 +34,9 @@ public class PatientService : IPatientService
 
         if (patient == null)
         {
-            throw new ArgumentException("Patient not found");
-
+            // A missing patient is a resource-not-found condition,
+            // rather than an invalid argument.
+            throw new PatientNotFoundException("Patient not found");
         }
 
         patient.ChangeName(newFirstName, newLastName);
@@ -52,7 +53,9 @@ public class PatientService : IPatientService
 
         if (patient == null)
         {
-            throw new ArgumentException("Patient not found");
+            // A missing patient is a resource-not-found condition.
+            // Use the same exception type as ChangePatientName().
+            throw new PatientNotFoundException("Patient not found");
         }
 
         _patientRepository.RemovePatient(patient);

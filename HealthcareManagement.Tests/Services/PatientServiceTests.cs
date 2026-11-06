@@ -114,7 +114,7 @@ public class PatientServiceTests
 
 
     [Fact]
-    public void ChangePatientName_PatientNotFound_ThrowsArgumentException()
+    public void ChangePatientName_PatientNotFound_ThrowsPatientNotFoundException()
     {
         // ARRANGE
         var fakeRepository = new FakePatientRepository();
@@ -149,8 +149,9 @@ public class PatientServiceTests
                 "Williams");
 
         // ASSERT
-        // Assert.Throws executes the Action and expects ArgumentException.
-        Assert.Throws<ArgumentException>(act);
+        // Assert.Throws executes the Action and expects PatientNotFoundException.
+        // This distinguishes a missing patient from an invalid argument.
+        Assert.Throws<PatientNotFoundException>(act);
     }
 
 
@@ -241,7 +242,7 @@ public class PatientServiceTests
 
 
     [Fact]
-    public void DeletePatient_PatientNotFound_ThrowsArgumentException()
+    public void DeletePatient_PatientNotFound_ThrowsPatientNotFoundException()
     {
         // ARRANGE
         var fakeRepository = new FakePatientRepository();
@@ -261,7 +262,10 @@ public class PatientServiceTests
             service.DeletePatient("9434765919");
 
         // ASSERT
-        Assert.Throws<ArgumentException>(act);
+        // ASSERT
+        // Verify that a missing patient produces the specific
+        // PatientNotFoundException rather than ArgumentException.
+        Assert.Throws<PatientNotFoundException>(act);
     }
 
 

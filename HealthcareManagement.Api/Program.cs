@@ -17,6 +17,38 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IPatientRepository, PatientRepository>();
 
+
+/*
+    REGISTER CENTRALISED EXCEPTION HANDLER
+    ======================================
+
+    Register our dedicated exception handler with
+    ASP.NET Core's dependency-injection container.
+
+    The exception-handling middleware will use this
+    implementation once it has been activated.
+*/
+
+builder.Services.AddExceptionHandler<PatientExceptionHandler>();
+
+
+/*
+    FALLBACK PROBLEM DETAILS SUPPORT
+    ================================
+
+    Register ASP.NET Core's Problem Details service.
+
+    This provides a fallback response mechanism for
+    exceptions not handled by a registered IExceptionHandler.
+
+    Our PatientExceptionHandler remains responsible
+    for the application's existing JSON error responses.
+*/
+
+builder.Services.AddProblemDetails();
+
+
+
 builder.Services.AddDbContext<HealthcareDbContext>(options =>
     options.UseSqlite("Data Source=healthcare.db"));
 
@@ -95,6 +127,31 @@ builder.Services.AddAuthorization(options =>
         policy.RequireRole("Administrator");
     });
 });
+
+
+/*
+    EXCEPTION-HANDLER DIAGNOSTICS
+    =============================
+
+    Our central exception handler already records
+    structured application logs.
+
+    Suppress redundant framework diagnostics for
+    expected application exceptions.
+
+    Preserve framework diagnostics for unexpected
+    exceptions that may indicate genuine faults.
+*/
+
+builder.Services.Configure<
+    Microsoft.AspNetCore.Builder.ExceptionHandlerOptions>(
+    options =>
+    {
+        options.SuppressDiagnosticsCallback = context =>
+            context.Exception is PatientNotFoundException
+            || context.Exception is DuplicatePatientException
+            || context.Exception is ArgumentException;
+    });
 
 
 var app = builder.Build();
@@ -324,6 +381,30 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+
+/*
+    CENTRALISED EXCEPTION HANDLING
+    ==============================
+
+    Activate ASP.NET Core's exception-handling middleware.
+
+    The middleware uses the registered
+    PatientExceptionHandler implementation.
+
+    PatientExceptionHandler is responsible for:
+
+    1. Translating exceptions into HTTP status codes.
+    2. Writing structured application logs.
+    3. Returning safe HTTP error responses.
+    4. Reporting successfully handled exceptions.
+
+    The exception-handling middleware remains available
+    in both Development and Production.
+*/
+
+app.UseExceptionHandler();
+
+
 /*
     HTTP REQUEST PIPELINE
     =====================
@@ -396,56 +477,90 @@ app.MapGet("/patients/{nhsNumber}", (
     Return the appropriate HTTP response.
 */
 
+
 app.MapPost("/patients", (
     RegisterPatientRequest request,
     IPatientService patientService) =>
 {
-    try
+    /*
+        VALIDATE REQUEST DTO
+        ====================
+
+        Check the incoming registration request against
+        its data-annotation validation rules.
+
+        Invalid request data returns HTTP 400 directly.
+    */
+
+    var validationResults =
+        new List<ValidationResult>();
+
+    bool isValid =
+        Validator.TryValidateObject(
+            request,
+            new ValidationContext(request),
+            validationResults,
+            true);
+
+    if (!isValid)
     {
-        var validationResults =
-            new List<ValidationResult>();
-
-        bool isValid =
-            Validator.TryValidateObject(
-                request,
-                new ValidationContext(request),
-                validationResults,
-                true);
-
-        if (!isValid)
-        {
-            return Results.BadRequest(
-                validationResults);
-        }
-
-        Patient patient =
-            new Patient(
-                request.NHSNumber,
-                request.FirstName,
-                request.LastName);
-
-        patientService.RegisterPatient(patient);
-
-        // Convert the registered Patient domain entity into the public API response DTO.
-        // Reuse the same mapping rules as the GET endpoint.
-        PatientResponse response =
-            PatientMapper.ToResponse(patient);
-
-        // Return HTTP 201 Created with the patient's URI and the public response DTO.
-        return Results.Created(
-            $"/patients/{patient.NHSNumber}",
-            response);
+        return Results.BadRequest(validationResults);
     }
-        catch (DuplicatePatientException ex)
-    {
-        return Results.Conflict(ex.Message);
-    }
-        catch (ArgumentException ex)
-    {
-        return Results.BadRequest(ex.Message);
-    }
+
+    /*
+        CREATE PATIENT DOMAIN ENTITY
+        ============================
+
+        The Patient constructor enforces domain rules.
+
+        If it throws ArgumentException, the central
+        exception handler returns HTTP 400.
+    */
+
+    Patient patient =
+        new Patient(
+            request.NHSNumber,
+            request.FirstName,
+            request.LastName);
+
+    /*
+        REGISTER PATIENT
+        ================
+
+        The application service handles registration
+        and persistence.
+
+        DuplicatePatientException is handled centrally
+        and translated into HTTP 409 Conflict.
+    */
+
+    patientService.RegisterPatient(patient);
+
+    /*
+        MAP DOMAIN ENTITY TO RESPONSE DTO
+        =================================
+
+        Use the shared PatientMapper so that POST
+        and GET follow the same mapping rules.
+    */
+
+    PatientResponse response =
+        PatientMapper.ToResponse(patient);
+
+    /*
+        RETURN SUCCESSFUL RESPONSE
+        ==========================
+
+        HTTP 201 Created includes the resource URI
+        and the public PatientResponse DTO.
+    */
+
+    return Results.Created(
+        $"/patients/{patient.NHSNumber}",
+        response);
 })
 .RequireAuthorization();
+
 
 /*
     CHANGE PATIENT NAME
@@ -457,42 +572,42 @@ app.MapPost("/patients", (
     Only authenticated callers are permitted.
 */
 
+
 app.MapPut("/patients/{nhsNumber}/name", (
     string nhsNumber,
     ChangePatientNameRequest request,
     IPatientService patientService) =>
 {
-    try
+    // Validate the incoming request DTO.
+    var validationResults =
+        new List<ValidationResult>();
+
+    bool isValid =
+        Validator.TryValidateObject(
+            request,
+            new ValidationContext(request),
+            validationResults,
+            true);
+
+    if (!isValid)
     {
-        var validationResults =
-            new List<ValidationResult>();
-
-        bool isValid =
-            Validator.TryValidateObject(
-                request,
-                new ValidationContext(request),
-                validationResults,
-                true);
-
-        if (!isValid)
-        {
-            return Results.BadRequest(
-                validationResults);
-        }
-
-        patientService.ChangePatientName(
-            nhsNumber,
-            request.FirstName,
-            request.LastName);
-
-        return Results.NoContent();
+        // Invalid request data returns HTTP 400 Bad Request.
+        return Results.BadRequest(validationResults);
     }
-    catch (ArgumentException ex)
-    {
-        return Results.BadRequest(ex.Message);
-    }
+
+    // Ask the application service to change the patient's name.
+    // PatientNotFoundException and other unhandled exceptions
+    // are passed to the central exception-handling middleware.
+    patientService.ChangePatientName(
+        nhsNumber,
+        request.FirstName,
+        request.LastName);
+
+    // Successful update returns HTTP 204 No Content.
+    return Results.NoContent();
 })
 .RequireAuthorization();
+
 
 /*
     DELETE PATIENT
@@ -505,22 +620,21 @@ app.MapPut("/patients/{nhsNumber}/name", (
     before the endpoint handler executes.
 */
 
+
 app.MapDelete("/patients/{nhsNumber}", (
     string nhsNumber,
     IPatientService patientService) =>
 {
-    try
-    {
-        patientService.DeletePatient(nhsNumber);
+    // Ask the application service to delete the patient.
+    // PatientNotFoundException is handled by the
+    // central exception-handling middleware.
+    patientService.DeletePatient(nhsNumber);
 
-        return Results.NoContent();
-    }
-    catch (ArgumentException ex)
-    {
-        return Results.NotFound(ex.Message);
-    }
+    // A successful deletion returns HTTP 204 No Content.
+    return Results.NoContent();
 })
 .RequireAuthorization("AdministratorOnly");
+
 
 /*
     AUTHENTICATION TEST ENDPOINT

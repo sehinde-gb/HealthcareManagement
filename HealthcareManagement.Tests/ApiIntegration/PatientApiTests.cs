@@ -902,6 +902,140 @@ public class PatientApiTests
             updatedPatient.LastName);
     }
 
+    
+    [Fact]
+    public async Task ChangePatientName_PatientNotFound_ReturnsNotFound()
+    {
+        /*
+            ARRANGE — TEST APPLICATION
+            ==========================
+
+            Start the API with the automated-test
+            JWT signing key and a separate SQLite database.
+
+            The test uses the same configuration pattern
+            as the successful PUT integration test.
+        */
+
+        using var factory = new TestApiFactory();
+
+        using var testFactory =
+            factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor =
+                        services.SingleOrDefault(
+                            service =>
+                                service.ServiceType ==
+                                typeof(DbContextOptions<HealthcareDbContext>));
+
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<HealthcareDbContext>(
+                        options =>
+                        {
+                            options.UseSqlite(
+                                "Data Source=api-integration-test.db");
+                        });
+                });
+            });
+
+        /*
+            ARRANGE — EMPTY DATABASE
+            ========================
+
+            Recreate the test database without inserting
+            any patient records.
+
+            Therefore, patient 9434765919 does not exist.
+        */
+
+        using (var scope = testFactory.Services.CreateScope())
+        {
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+        }
+
+        /*
+            ARRANGE — AUTHENTICATED USER
+            ============================
+
+            PUT requires authentication but does not
+            require the Administrator role.
+        */
+
+        var client = testFactory.CreateClient();
+
+        string jwt =
+            TestJwtTokenGenerator.GenerateToken();
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
+
+        /*
+            ARRANGE — VALID REQUEST
+            =======================
+
+            Supply valid name values so that DTO validation
+            succeeds.
+
+            This isolates the missing-patient condition
+            from request-validation failures.
+        */
+
+        var request =
+            new ChangePatientNameRequest
+            {
+                FirstName = "Sarah",
+                LastName = "Williams"
+            };
+
+        /*
+            ACT
+            ===
+
+            Attempt to change the name of a patient
+            who does not exist.
+
+            Expected execution path:
+
+            PUT endpoint
+                -> PatientService.ChangePatientName()
+                -> PatientNotFoundException
+                -> Central exception handler
+                -> HTTP 404
+        */
+
+        var response =
+            await client.PutAsJsonAsync(
+                "/patients/9434765919/name",
+                request);
+
+        /*
+            ASSERT
+            ======
+
+            Verify that the central exception handler
+            translates PatientNotFoundException into
+            HTTP 404 Not Found.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            response.StatusCode);
+    }
+
+
 
     [Fact]
     public async Task DeletePatient_ExistingPatient_ReturnsNoContent()
@@ -1053,6 +1187,117 @@ public class PatientApiTests
                 deletedPatient == null
         */
         Assert.Null(deletedPatient);
+    }
+
+
+    
+    [Fact]
+    public async Task DeletePatient_PatientNotFound_ReturnsNotFound()
+    {
+        /*
+            ARRANGE — TEST APPLICATION
+            ==========================
+
+            Start the API with the automated-test
+            JWT signing key and a separate SQLite database.
+        */
+
+        using var factory = new TestApiFactory();
+
+        using var testFactory =
+            factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    var descriptor =
+                        services.SingleOrDefault(
+                            service =>
+                                service.ServiceType ==
+                                typeof(DbContextOptions<HealthcareDbContext>));
+
+                    if (descriptor != null)
+                    {
+                        services.Remove(descriptor);
+                    }
+
+                    services.AddDbContext<HealthcareDbContext>(
+                        options =>
+                        {
+                            options.UseSqlite(
+                                "Data Source=api-integration-test.db");
+                        });
+                });
+            });
+
+        /*
+            ARRANGE — EMPTY DATABASE
+            ========================
+
+            Recreate the database without adding a Patient.
+
+            Therefore, searching for NHS number 9434765919
+            should return null.
+        */
+
+        using (var scope = testFactory.Services.CreateScope())
+        {
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+        }
+
+        /*
+            ARRANGE — AUTHENTICATED ADMINISTRATOR
+            =====================================
+
+            DELETE requires the Administrator role.
+        */
+
+        var client = testFactory.CreateClient();
+
+        string jwt =
+            TestJwtTokenGenerator.GenerateToken(
+                role: "Administrator");
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                jwt);
+
+        /*
+            ACT
+            ===
+
+            Attempt to delete a patient who does not exist.
+
+            Expected execution path:
+
+            DELETE endpoint
+                -> PatientService.DeletePatient()
+                -> PatientNotFoundException
+                -> Central exception handler
+                -> HTTP 404
+        */
+
+        var response =
+            await client.DeleteAsync(
+                "/patients/9434765919");
+
+        /*
+            ASSERT
+            ======
+
+            Verify that the central exception handler
+            translates PatientNotFoundException into
+            HTTP 404 Not Found.
+        */
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            response.StatusCode);
     }
 
 
@@ -1323,23 +1568,31 @@ public class PatientApiTests
                 request);
 
 
-        /*
-            INTERNAL APPLICATION:
+       
+    /*
+        INTERNAL APPLICATION:
 
-                duplicate detected
-                       ↓
-                DuplicatePatientException
+            duplicate detected
+                |
+                v
+            DuplicatePatientException
+                |
+                v
+            Central exception-handling middleware
+                |
+                v
+            HTTP 409 Conflict
 
-            Program.cs translates this internal condition into the
-            external HTTP contract:
+        The POST endpoint no longer catches
+        DuplicatePatientException locally.
 
-                Results.Conflict(...)
-                       ↓
-                HTTP 409 Conflict
+        The central exception handler translates the
+        exception into the HTTP 409 response.
 
-            The HttpClient therefore observes HTTP 409 rather than
-            receiving a C# DuplicatePatientException.
-        */
+        The HttpClient therefore receives an HTTP
+        response rather than a C# exception.
+    */
+
         Assert.Equal(
             HttpStatusCode.Conflict,
             response.StatusCode);
