@@ -12,6 +12,29 @@ var builder = WebApplication.CreateBuilder(args);
 
 
 
+//
+// STAGE 9.5 — Strongly typed configuration with validation
+//
+
+// Register AppointmentSettings with the Options infrastructure.
+//
+// Bind() maps configuration values to the C# properties.
+//
+// ValidateDataAnnotations() activates validation attributes,
+// such as [Range], defined in AppointmentSettings.cs.
+//
+// ValidateOnStart() checks the configured values during
+// application startup, rather than waiting until a service
+// first requests the settings.
+builder.Services
+    .AddOptions<HealthcareManagement.Api.Configuration.AppointmentSettings>()
+    .Bind(builder.Configuration.GetSection("AppointmentSettings"))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+
+
+
 
 // Register service and repository implementations with dependency injection
 builder.Services.AddScoped<IPatientService, PatientService>();
@@ -155,6 +178,10 @@ builder.Services.Configure<
 
 
 var app = builder.Build();
+
+
+
+
 
 // Configure the HTTP request pipeline.
 
