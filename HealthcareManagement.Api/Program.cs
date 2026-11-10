@@ -41,6 +41,66 @@ builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IPatientRepository, PatientRepository>();
 
 
+// STAGE 9.6 — Outbound HTTP resilience
+//
+// Register AppointmentApiClient as a typed HTTP client.
+//
+// AddStandardResilienceHandler attaches a standard
+// resilience pipeline to outgoing HTTP requests.
+//
+// The standard pipeline includes:
+// - Rate limiting
+// - Total request timeout
+// - Retry handling
+// - Circuit breaker
+// - Timeout for each individual attempt
+//
+// We will examine and configure these behaviours
+// individually before verifying them with tests.
+// STAGE 9.6 — Configure HTTP resilience.
+//
+// Register AppointmentApiClient as a typed HTTP client.
+builder.Services
+    .AddHttpClient<
+        HealthcareManagement.Api.Integrations.AppointmentApiClient>()
+
+    // Attach the standard HTTP resilience pipeline.
+    .AddStandardResilienceHandler(options =>
+    {
+        // Allow up to three retries after the original request.
+        //
+        // This means a maximum of four HTTP attempts
+        // if every attempt produces a retryable failure.
+        options.Retry.MaxRetryAttempts = 3;
+        // Base delay used by the retry strategy.
+        //
+        // Exponential backoff may increase the delay
+        // for subsequent retries.
+        //
+        // Jitter can introduce variation in the timing.
+        options.Retry.Delay = TimeSpan.FromMilliseconds(200);
+
+        // STAGE 9.6 — Timeout configuration.
+        //
+        // TotalRequestTimeout limits the entire outgoing HTTP
+        // operation, including retries and the delays between them.
+        //
+        // If this limit is reached, the overall operation is stopped.
+        options.TotalRequestTimeout.Timeout =
+            TimeSpan.FromSeconds(10);
+
+        // AttemptTimeout limits each individual HTTP attempt.
+        //
+        // If an attempt takes longer than two seconds,
+        // the resilience pipeline can cancel that attempt.
+        //
+        // The retry strategy may attempt the request again,
+        // provided the total timeout has not been reached.
+        options.AttemptTimeout.Timeout =
+            TimeSpan.FromSeconds(2);
+    });
+
+
 /*
     REGISTER CENTRALISED EXCEPTION HANDLER
     ======================================
