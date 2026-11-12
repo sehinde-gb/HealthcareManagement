@@ -547,9 +547,31 @@ app.MapGet("/patients/{nhsNumber}", (
 
         // Return the response DTO rather than the domain entity.
         return Results.Ok(response);
-    })
-.RequireAuthorization();
+}).RequireAuthorization();
 
+
+app.MapGet("/patients/search", (
+    string lastName,
+    IPatientService patientService) =>
+    {
+        // Guard against empty or whitespace
+        if (string.IsNullOrWhiteSpace(lastName))
+        {
+            return Results.BadRequest("Surname query parameter is required.");
+        }
+
+        // Retrieve all patients matching the requested surname.
+        IReadOnlyList<Patient> matchingPatients = patientService.FindPatientsByLastName(lastName);
+
+        // Map the collection of patients to a collection of response DTOs
+        var response = matchingPatients.Select(PatientMapper.ToResponse).ToList();
+
+        // Returns Http 200 OK with the list of responses
+        return Results.Ok(response);
+
+
+
+}).RequireAuthorization();
 
 /*
     REGISTER PATIENT

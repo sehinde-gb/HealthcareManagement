@@ -55,19 +55,40 @@ public sealed class PatientExceptionHandler : IExceptionHandler
 
         int statusCode = exception switch
         {
+            /*
+                Patient requested does not exist.
+            */
             PatientNotFoundException =>
                 StatusCodes.Status404NotFound,
 
+            /*
+                Patient already exists.
+            */
             DuplicatePatientException =>
                 StatusCodes.Status409Conflict,
 
+            /*
+                ASP.NET Core rejected an invalid HTTP request,
+                such as a missing required query parameter.
+
+                Preserve the HTTP status supplied by the framework
+                rather than incorrectly converting it to HTTP 500.
+            */
+            BadHttpRequestException badRequest =>
+                badRequest.StatusCode,
+
+            /*
+                Application argument validation failed.
+            */
             ArgumentException =>
                 StatusCodes.Status400BadRequest,
 
+            /*
+                Unexpected exceptions represent server failures.
+            */
             _ =>
                 StatusCodes.Status500InternalServerError
         };
-
         /*
             SELECT LOGGING SEVERITY
             =======================

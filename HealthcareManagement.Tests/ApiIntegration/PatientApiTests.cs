@@ -714,6 +714,1056 @@ public class PatientApiTests
 
 
     [Fact]
+    public async Task SearchPatients_MultipleMatches_ReturnsOkWithMatchingPatients()
+    {
+        string databaseName = $"api-search-{Guid.NewGuid()}.db";
+
+        try
+            {
+
+            // ARRANGE
+            /*
+                AUTHENTICATED API TEST FACTORY
+                ==============================
+
+                Use TestApiFactory to supply the automated-test
+                JWT signing key through application configuration.
+
+                This keeps our integration test independent
+                of the development User Secrets signing key.
+            */
+
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+
+            /*
+                ARRANGE
+
+                This test needs the Patient to exist BEFORE the HTTP GET.
+
+                Therefore we persist the 3 patients within the real
+                repository.
+            */
+            var patient1 =
+                new Patient(
+                    "1111111111",
+                    "John",
+                    "Smith");
+
+            var patient2 =
+                new Patient(
+                    "2222222222",
+                    "Mary",
+                    "Smith");
+
+            var patient3 =
+                new Patient(
+                    "3333333333",
+                    "David",
+                    "Jones");
+
+            var repository =
+                new PatientRepository(context);
+
+            repository.AddPatient(patient1);
+            repository.AddPatient(patient2);
+            repository.AddPatient(patient3);
+            repository.SaveChanges();
+
+
+            using var client =
+                testFactory.CreateClient();
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=Smith requires authentication,
+                but does not require the Administrator role.
+            */
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+
+
+            // ACT
+            using var response =
+                await client.GetAsync("/patients/search?lastName=Smith");
+
+            // ASSERT
+            // First prove the HTTP status.
+            Assert.Equal(
+                HttpStatusCode.OK,
+                response.StatusCode);
+
+
+            /*
+                RESPONSE DESERIALIZATION
+                ========================
+
+                The API sends a PatientResponse DTO across HTTP as JSON.
+
+                ReadFromJsonAsync<PatientResponse>() performs the reverse
+                direction of serialization:
+
+                    HTTP response
+                        |
+                        JSON
+                        |
+                    DESERIALIZE
+                        |
+                    PatientResponse C# objects
+
+                returnedPatient therefore holds two PatientResponse objects
+                created from the JSON response body.
+
+                This verifies the public API response contract rather
+                than deserializing the response into multiple Patient domain entities.
+            */
+
+            List<PatientResponse>? returnedPatients =
+            await response.Content
+                .ReadFromJsonAsync<List<PatientResponse>>();
+
+            // ASSERT — verify the number of matching patients.
+            Assert.NotNull(returnedPatients);
+            Assert.Equal(2, returnedPatients.Count);
+
+            // Verify John Smith is included.
+            Assert.Contains(
+                returnedPatients,
+                p => p.NHSNumber == "1111111111"
+                    && p.FirstName == "John"
+                    && p.LastName == "Smith");
+
+            // Verify Mary Smith is included.
+            Assert.Contains(
+                returnedPatients,
+                p => p.NHSNumber == "2222222222"
+                    && p.FirstName == "Mary"
+                    && p.LastName == "Smith");
+
+            // Verify David Jones is excluded.
+            Assert.DoesNotContain(
+                returnedPatients,
+                p => p.NHSNumber == "3333333333");
+
+
+
+            } finally {
+
+                File.Delete(databaseName);
+            }
+
+
+    }
+
+    [Fact]
+    public async Task SearchPatients_NoMatches_ReturnsOkWithEmptyCollection()
+    {
+        string databaseName = $"api-nomatch-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+             /*
+                ARRANGE
+
+                This test needs the Patient to exist BEFORE the HTTP GET.
+
+                Therefore we persist the 3 patients within the real
+                repository.
+            */
+            var patient1 =
+                new Patient(
+                    "1111111111",
+                    "John",
+                    "Smith");
+
+            var patient2 =
+                new Patient(
+                    "2222222222",
+                    "Mary",
+                    "Smith");
+
+            var patient3 =
+                new Patient(
+                    "3333333333",
+                    "David",
+                    "Jones");
+
+            var repository =
+                new PatientRepository(context);
+
+            repository.AddPatient(patient1);
+            repository.AddPatient(patient2);
+            repository.AddPatient(patient3);
+            repository.SaveChanges();
+
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=Williams requires authentication,
+                but does not require the Administrator role.
+            */
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+
+
+            // ACT
+            using var response =
+                await client.GetAsync("/patients/search?lastName=Williams");
+
+            // ASSERT
+            // First prove the HTTP status.
+            Assert.Equal(
+                HttpStatusCode.OK,
+                response.StatusCode);
+
+
+            /*
+                RESPONSE DESERIALIZATION
+                ========================
+
+                The API returns a JSON array of PatientResponse DTOs.
+
+                Because no patients have the surname Williams,
+                the expected response is an empty JSON array:
+
+                    []
+
+                Deserializing this response should produce a
+                non-null List<PatientResponse> containing zero items.
+            */
+
+            List<PatientResponse>? returnedPatients =
+            await response.Content
+                .ReadFromJsonAsync<List<PatientResponse>>();
+
+            // ASSERT — verify the number of matching patients.
+            Assert.NotNull(returnedPatients);
+
+           // Verifies that the collection is empty
+            Assert.Empty(returnedPatients);
+
+
+
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+    }
+
+    [Fact]
+    public async Task SearchPatients_MissingLastName_ReturnsBadRequest()
+    {
+        string databaseName = $"api-nolast-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search requires authentication,
+                but does not require the Administrator role.
+            */
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+            // ACT
+            using var response =
+                await client.GetAsync("/patients/search");
+
+
+            Assert.Equal(HttpStatusCode.BadRequest,
+                response.StatusCode);
+
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+
+    }
+
+    [Fact]
+    public async Task SearchPatients_WhitespaceLastName_ReturnsBadRequest()
+    {
+
+         string databaseName = $"api-white-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=%20%20%20 requires authentication,
+                but does not require the Administrator role.
+            */
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+            // ACT
+            using var response =
+                await client.GetAsync("/patients/search?lastName=%20%20%20");
+
+
+            Assert.Equal(HttpStatusCode.BadRequest,
+                response.StatusCode);
+
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+
+    }
+
+
+    [Fact]
+    public async Task SearchPatients_NoJwt_ReturnsUnauthorized()
+    {
+         string databaseName = $"api-nojwt-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+            using var client =
+                testFactory.CreateClient();
+
+
+
+
+
+            // ACT
+            using var response =
+                await client.GetAsync("/patients/search?lastName=Smith");
+
+
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                response.StatusCode);
+
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+
+    }
+
+    [Fact]
+    public async Task SearchPatients_RegularUser_ReturnsOk()
+    {
+        string databaseName = $"api-regular-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+             /*
+                ARRANGE
+
+                This test needs the Patient to exist BEFORE the HTTP GET.
+
+                Therefore we persist the 3 patients within the real
+                repository.
+            */
+            var patient =
+                new Patient(
+                    "1111111111",
+                    "John",
+                    "Smith");
+
+
+
+            var repository =
+                new PatientRepository(context);
+
+            repository.AddPatient(patient);
+
+            repository.SaveChanges();
+
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=Smith requires authentication,
+                but does not require the Administrator role.
+            */
+
+
+
+            string jwt = TestJwtTokenGenerator.GenerateToken(
+            role: "User");
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+
+
+            // ACT
+            using var response = await client.GetAsync(
+                "/patients/search?lastName=Smith");
+
+            // ASSERT
+            // First prove the HTTP status.
+            Assert.Equal(
+                HttpStatusCode.OK,
+                response.StatusCode);
+
+
+        /*
+            RESPONSE DESERIALIZATION
+            ========================
+
+            The patient search endpoint always returns a JSON array.
+
+            Even when only one patient matches, the response is
+            an array containing one PatientResponse DTO.
+
+            Deserialize the JSON array into a collection.
+        */
+
+        List<PatientResponse>? returnedPatients =
+            await response.Content
+                .ReadFromJsonAsync<List<PatientResponse>>();
+
+        /*
+            RESPONSE ASSERTIONS
+            ===================
+
+            Verify that the authenticated regular user receives
+            exactly one matching patient.
+        */
+
+        Assert.NotNull(returnedPatients);
+
+        // Assert.Single verifies that the collection returns exactly one patient
+        PatientResponse returnedPatient =
+            Assert.Single(returnedPatients);
+
+        Assert.Equal("1111111111", returnedPatient.NHSNumber);
+        Assert.Equal("John", returnedPatient.FirstName);
+        Assert.Equal("Smith", returnedPatient.LastName);
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+    }
+
+
+    [Fact]
+    public async Task SearchPatients_CaseInsensitive_ReturnsMatchingPatient()
+    {
+
+         string databaseName = $"api-case-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+             /*
+                ARRANGE
+
+                This test needs the Patient to exist BEFORE the HTTP GET.
+
+                Therefore we need to persist a single patient in the repository.
+            */
+            var patient =
+                new Patient(
+                    "1111111111",
+                    "John",
+                    "Smith");
+
+
+
+            var repository =
+                new PatientRepository(context);
+
+            repository.AddPatient(patient);
+
+            repository.SaveChanges();
+
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=SMITH requires authentication,
+                but does not require the Administrator role.
+            */
+
+
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+
+
+            // ACT
+            using var response = await client.GetAsync(
+                "/patients/search?lastName=SMITH");
+
+            // ASSERT
+            // First prove the HTTP status.
+            Assert.Equal(
+                HttpStatusCode.OK,
+                response.StatusCode);
+
+
+        /*
+            RESPONSE DESERIALIZATION
+            ========================
+
+            The patient search endpoint always returns a JSON array.
+
+            Even when only one patient matches, the response is
+            an array containing one PatientResponse DTO.
+
+            Deserialize the JSON array into a collection.
+        */
+
+        List<PatientResponse>? returnedPatients =
+            await response.Content
+                .ReadFromJsonAsync<List<PatientResponse>>();
+
+        /*
+        Verify that the authenticated request returns exactly one patient, despite the difference
+        in surname capitalisation.
+        */
+
+        Assert.NotNull(returnedPatients);
+
+        // Assert.Single verifies that the collection returns exactly one patient
+        PatientResponse returnedPatient =
+            Assert.Single(returnedPatients);
+
+        Assert.Equal("1111111111", returnedPatient.NHSNumber);
+        Assert.Equal("John", returnedPatient.FirstName);
+        Assert.Equal("Smith", returnedPatient.LastName);
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+    }
+
+
+    [Fact]
+    public async Task SearchPatients_SurroundingWhitespace_ReturnsMatchingPatient()
+    {
+         string databaseName = $"api-whitespace-{Guid.NewGuid()}.db";
+
+        try
+        {
+            using var factory = new TestApiFactory();
+
+            using var testFactory =
+                factory.WithWebHostBuilder(builder =>
+                {
+                    builder.ConfigureServices(services =>
+                    {
+                        var descriptor =
+                            services.SingleOrDefault(
+                                service =>
+                                    service.ServiceType ==
+                                    typeof(
+                                        DbContextOptions<
+                                            HealthcareDbContext>));
+
+                        if (descriptor != null)
+                        {
+                            services.Remove(descriptor);
+                        }
+
+                        services.AddDbContext<HealthcareDbContext>(
+                            options =>
+                            {
+                                options
+                                .UseSqlite($"Data Source={databaseName};Pooling=False");
+                            });
+                    });
+                });
+
+
+            using var scope =
+                testFactory.Services.CreateScope();
+
+            var context =
+                scope.ServiceProvider
+                    .GetRequiredService<HealthcareDbContext>();
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+             /*
+                ARRANGE
+
+                This test needs the Patient to exist BEFORE the HTTP GET.
+
+                Therefore we need to persist a single patient in the repository.
+            */
+            var patient =
+                new Patient(
+                    "1111111111",
+                    "John",
+                    "Smith");
+
+
+
+            var repository =
+                new PatientRepository(context);
+
+            repository.AddPatient(patient);
+
+            repository.SaveChanges();
+
+
+            using var client =
+                testFactory.CreateClient();
+
+
+            /*
+                AUTHENTICATE THE GET REQUEST
+                ============================
+
+                Generate a JWT signed with the automated-test key.
+
+                The JWT authentication handler uses the matching
+                signing key configured through TestApiFactory.
+
+                GET /patients/search?lastName=%20%20Smith%20%20 requires authentication,
+                but does not require the Administrator role.
+            */
+
+
+
+            string jwt = TestJwtTokenGenerator.GenerateToken();
+
+            client.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Bearer",
+                    jwt);
+
+
+
+
+            // ACT
+            using var response = await client.GetAsync(
+                "/patients/search?lastName=%20%20Smith%20%20");
+
+            // ASSERT
+            // First prove the HTTP status.
+            Assert.Equal(
+                HttpStatusCode.OK,
+                response.StatusCode);
+
+
+        /*
+            RESPONSE ASSERTIONS
+            ===================
+
+            Verify that the authenticated request returns
+            exactly one matching patient despite the leading
+            and trailing whitespace in the surname parameter.
+
+            The repository normalises the search value before
+            comparing it with the stored surname.
+        */
+
+        List<PatientResponse>? returnedPatients =
+            await response.Content
+                .ReadFromJsonAsync<List<PatientResponse>>();
+
+        /*
+        Verify that the authenticated request returns exactly one patient, despite the difference
+        in surname capitalisation.
+        */
+
+        Assert.NotNull(returnedPatients);
+
+        // Assert.Single verifies that the collection returns exactly one patient
+        PatientResponse returnedPatient =
+            Assert.Single(returnedPatients);
+
+        Assert.Equal("1111111111", returnedPatient.NHSNumber);
+        Assert.Equal("John", returnedPatient.FirstName);
+        Assert.Equal("Smith", returnedPatient.LastName);
+
+
+        } finally {
+            File.Delete(databaseName);
+        }
+    }
+
+    [Fact]
     public async Task ChangePatientName_ExistingPatient_ReturnsNoContent()
     {
         /*
@@ -757,7 +1807,7 @@ public class PatientApiTests
             });
 
 
-        using var scope =
+        var scope =
             testFactory.Services.CreateScope();
 
         var context =
@@ -902,7 +1952,7 @@ public class PatientApiTests
             updatedPatient.LastName);
     }
 
-    
+
     [Fact]
     public async Task ChangePatientName_PatientNotFound_ReturnsNotFound()
     {
@@ -1190,7 +2240,7 @@ public class PatientApiTests
     }
 
 
-    
+
     [Fact]
     public async Task DeletePatient_PatientNotFound_ReturnsNotFound()
     {
@@ -1568,7 +2618,7 @@ public class PatientApiTests
                 request);
 
 
-       
+
     /*
         INTERNAL APPLICATION:
 

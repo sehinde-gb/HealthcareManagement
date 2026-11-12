@@ -90,6 +90,61 @@ public class PatientServiceTests
     }
 
 
+     [Fact]
+    public void FindPatientsByLastName_MultipleMatches_ReturnsMatchingPatients()
+    {
+        // ARRANGE
+        // Create multiple patients
+        var patient1 = new Patient(
+            "1111111111",
+            "John",
+            "Smith");
+
+        var patient2 = new Patient(
+            "2222222222",
+            "Mary",
+            "Smith");
+
+        var patient3 = new Patient(
+            "3333333333",
+            "David",
+            "Jones");
+
+        var fakeRepository = new FakePatientRepository();
+
+        // Create the service using the fake repository.
+        var service = new PatientService(fakeRepository);
+
+
+         /*
+            Configure the fake repository.
+
+            When PatientService later calls FindPatient(),
+            FakePatientRepository will return this Patient object.
+        */
+        fakeRepository.AddPatientToCollection(patient1);
+        fakeRepository.AddPatientToCollection(patient2);
+        fakeRepository.AddPatientToCollection(patient3);
+
+
+
+        // ACT
+       IReadOnlyList<Patient> results = service.FindPatientsByLastName("Smith");
+
+
+        // ASSERT
+        Assert.NotNull(results);
+        Assert.Equal(2, results.Count);
+
+        Assert.Contains(results, p => p.NHSNumber == "1111111111");
+        Assert.Contains(results, p => p.NHSNumber == "2222222222");
+
+        Assert.DoesNotContain(results, p => p.NHSNumber == "3333333333");
+
+
+    }
+
+
     [Fact]
     public void FindPatient_PatientNotFound_ReturnsNull()
     {
@@ -319,4 +374,6 @@ public class PatientServiceTests
         Assert.True(
             fakeRepository.SaveChangesCalled);
     }
+
+
 }

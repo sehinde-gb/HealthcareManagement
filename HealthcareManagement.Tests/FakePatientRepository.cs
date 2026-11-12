@@ -1,4 +1,6 @@
 
+using SQLitePCL;
+
 namespace HealthcareManagement.Tests;
 
 /*
@@ -109,6 +111,10 @@ public class FakePatientRepository : IPatientRepository
     */
     public Patient? PatientToReturn { get; set; }
 
+    public List<Patient> _patients { get; set; } = [];
+
+
+
 
     public void AddPatient(Patient patient)
     {
@@ -125,6 +131,12 @@ public class FakePatientRepository : IPatientRepository
     }
 
 
+    public void AddPatientToCollection(Patient patient)
+    {
+        _patients.Add(patient);
+    }
+
+
     public Patient? FindPatient(string nhsNumber)
     {
         /*
@@ -136,6 +148,13 @@ public class FakePatientRepository : IPatientRepository
         return PatientToReturn;
     }
 
+    public IReadOnlyList<Patient> FindPatientsByLastName(string lastName)
+    {
+        string normalisedName = lastName.Trim();
+
+        return _patients.Where(p => string.Equals(p.LastName, normalisedName, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    }
 
     public void SaveChanges()
     {

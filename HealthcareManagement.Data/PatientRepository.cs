@@ -34,6 +34,14 @@ public class PatientRepository : IPatientRepository
             p => p.NHSNumber == nhsNumber);
     }
 
+    public IReadOnlyList<Patient> FindPatientsByLastName(string lastName)
+    {
+        string normalisedName = lastName.Trim().ToLower();
+
+        return _healthcareDbContext.Patients.Where(
+            p => p.LastName.ToLower() == normalisedName).ToList();
+    }
+
     public void SaveChanges()
     {
         _healthcareDbContext.SaveChanges();

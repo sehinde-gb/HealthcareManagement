@@ -63,6 +63,9 @@ public class PatientService : IPatientService
         _patientRepository.SaveChanges();
     }
 
+    public IReadOnlyList<Patient> FindPatientsByLastName(string lastName)
+    {
+        return _patientRepository.FindPatientsByLastName(lastName);
+    }
 
-    
 }

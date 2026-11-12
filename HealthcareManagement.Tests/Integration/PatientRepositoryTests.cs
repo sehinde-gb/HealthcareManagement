@@ -1,5 +1,6 @@
 using HealthcareManagement.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 
 namespace HealthcareManagement.Tests.Integration;
 
@@ -40,6 +41,229 @@ namespace HealthcareManagement.Tests.Integration;
 
 public class PatientRepositoryTests
 {
+    [Fact]
+    public void FindPatientsByLastName_SameSurnames_ReturnsMatchingPatients()
+    {
+        string databaseName = $"integration-test-{Guid.NewGuid()}.db";
+        try
+            {
+                // ARRANGE
+
+
+
+                var options =
+                    new DbContextOptionsBuilder<HealthcareDbContext>()
+                        .UseSqlite($"Data Source={databaseName};Pooling=False")
+                        .Options;
+
+
+                using var context =
+                    new HealthcareDbContext(options);
+
+
+                context.Database.EnsureDeleted();
+                context.Database.EnsureCreated();
+
+                var repository = new PatientRepository(context);
+
+                // Seed multiple patients with same last name
+                var patient1 = new Patient("1111111111", "John", "Smith");
+                var patient2 = new Patient("2222222222", "Mary", "Smith");
+                var patient3 = new Patient("3333333333", "David", "Jones");
+
+
+                repository.AddPatient(patient1);
+                repository.AddPatient(patient2);
+                repository.AddPatient(patient3);
+                repository.SaveChanges();
+
+
+                // ACT
+                IReadOnlyList<Patient> results = repository.FindPatientsByLastName("Smith");
+
+                // ASSERT
+                Assert.NotNull(results);
+
+                Assert.Equal(2, results.Count);
+
+                // Verify both Smiths are present in the collection
+                Assert.Contains(results, p => p.NHSNumber == "1111111111" && p.FirstName == "John");
+                Assert.Contains(results, p => p.NHSNumber == "2222222222" && p.FirstName == "Mary");
+
+                // Verify David Jones was excluded from the results
+                Assert.DoesNotContain(results, p => p.NHSNumber == "3333333333");
+            } finally {
+
+
+
+                // Delete the temporary database created for this test.
+                File.Delete(databaseName);
+
+            }
+
+
+
+
+
+
+    }
+
+    [Fact]
+    public void FindPatientsByLastName_CaseInsenstive_ReturnsMatchingPatients()
+    {
+        string databaseName = $"test-case-{Guid.NewGuid()}.db";
+
+        try
+            {
+
+            // ARRANGE
+
+            var options =
+                new DbContextOptionsBuilder<HealthcareDbContext>()
+                    .UseSqlite($"Data Source={databaseName};Pooling=False")
+                    .Options;
+
+
+            using var context =
+                new HealthcareDbContext(options);
+
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+            var repository = new PatientRepository(context);
+
+            // Seed multiple patients with same last name
+            var patient1 = new Patient("1111111111", "John", "smith");
+            var patient2 = new Patient("2222222222", "Mary", "SMITH");
+            var patient3 = new Patient("3333333333", "David", "Jones");
+
+
+
+            repository.AddPatient(patient1);
+            repository.AddPatient(patient2);
+            repository.AddPatient(patient3);
+            repository.SaveChanges();
+
+            // ACT
+            // Search using lowercase input to verify case-insensitivity
+            IReadOnlyList<Patient> results = repository.FindPatientsByLastName("smith");
+
+
+            //ASSERT
+            Assert.NotNull(results);
+            Assert.Equal(2, results.Count);
+            Assert.Contains(results, p => p.FirstName == "John");
+            Assert.Contains(results, p => p.FirstName == "Mary");
+            // Verify David Jones was excluded from the results
+            Assert.DoesNotContain(results, p => p.NHSNumber == "3333333333");
+
+        } finally {
+            File.Delete(databaseName);
+        }
+
+
+
+
+    }
+
+    [Fact]
+    public void FindPatientsByLastName_SurroundingWhitespace_ReturnsMatchingPatients()
+    {
+        string databaseName = $"test-whitespace-{Guid.NewGuid()}.db";
+
+        try
+            {
+            // ARRANGE
+            var options =
+                new DbContextOptionsBuilder<HealthcareDbContext>()
+                   .UseSqlite($"Data Source={databaseName};Pooling=False")
+                    .Options;
+
+            using var context =
+                new HealthcareDbContext(options);
+
+
+            context.Database.EnsureDeleted();
+            context.Database.EnsureCreated();
+
+            var repository = new PatientRepository(context);
+
+        // Seed multiple patients with same last name
+            var patient1 = new Patient("1111111111", "John", "Smith");
+            var patient2 = new Patient("2222222222", "Mary", "Smith");
+            repository.AddPatient(patient1);
+            repository.AddPatient(patient2);
+            repository.SaveChanges();
+
+            // ACT
+            // Verify that surrounding whitespace is removed from the search input.
+            IReadOnlyList<Patient> results = repository.FindPatientsByLastName("  Smith  ");
+
+            //ASSERT
+            Assert.NotNull(results);
+            Assert.Equal(2, results.Count);
+            Assert.Contains(results, p => p.NHSNumber == "1111111111");
+            Assert.Contains(results, p => p.NHSNumber == "2222222222");
+
+            } finally {
+
+                File.Delete(databaseName);
+
+            }
+
+
+
+
+
+    }
+
+
+    [Fact]
+    public void FindPatientsByLastName_NoMatches_ReturnsEmptyCollection()
+    {
+        string databaseName = $"no-match-{Guid.NewGuid()}.db";
+
+        try
+            {
+                // ARRANGE
+                var options =
+                    new DbContextOptionsBuilder<HealthcareDbContext>()
+                    .UseSqlite($"Data Source={databaseName};Pooling=False")
+                        .Options;
+
+                using var context =
+                    new HealthcareDbContext(options);
+
+
+                context.Database.EnsureDeleted();
+                context.Database.EnsureCreated();
+
+                var repository = new PatientRepository(context);
+
+                // Seed patients whose surnames do not match the search term.
+                var patient1 = new Patient("1111111111", "John", "Smith");
+                var patient2 = new Patient("2222222222", "Mary", "Smith");
+                repository.AddPatient(patient1);
+                repository.AddPatient(patient2);
+                repository.SaveChanges();
+
+                // ACT
+                // Conduct a search using the wrong lastName
+                IReadOnlyList<Patient> results = repository.FindPatientsByLastName("Williams");
+
+                //ASSERT
+                Assert.Empty(results);
+
+            } finally {
+
+                File.Delete(databaseName);
+
+            }
+
+
+    }
+
     [Fact]
     public void AddedPatient_PatientAdded_CanRetrievePatient()
     {
