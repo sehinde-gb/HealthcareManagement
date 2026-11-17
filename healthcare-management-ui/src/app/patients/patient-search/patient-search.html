@@ -1,0 +1,141 @@
+<!--
+  HealthcareManagement — Patient Search Template
+
+  Stage 10B:
+  Establish the patient search user interface.
+
+  Search behaviour and API integration will be added
+  in subsequent stages.
+-->
+
+<section>
+  <h2>Patient Search</h2>
+
+  <p>
+    Search for patients using their surname.
+  </p>
+
+  <div>
+        <label for="lastName">Patient surname</label>
+
+        <!--
+            Two-way data binding:
+            The input field and lastName property stay synchronized.
+        -->
+        <input
+            id="lastName"
+            name="lastName"
+            type="text"
+            placeholder="Enter surname"
+            [(ngModel)]="lastName"
+        />
+
+        <!--
+            Angular event binding:
+            Clicking this button calls searchPatients()
+            in the PatientSearch component.
+        -->
+        <button
+        type="button"
+        (click)="searchPatients()"
+        >
+        Search
+        </button>
+  </div>
+      <!--
+        Display a loading message while a patient search
+        is in progress.
+
+        isLoading() reads the Angular Signal.
+
+        true:
+        Show the loading message.
+
+        false:
+        Angular removes this paragraph from the DOM.
+
+        The loading state covers both development JWT
+        retrieval and the authenticated patient search.
+    -->
+    @if (isLoading()) {
+        <p role="status">
+            Searching for patients...
+        </p>
+    }
+
+    <!--
+        Display an error message when an HTTP request fails.
+
+        errorMessage() reads the current Signal value.
+
+        If the value is null, this block is not rendered.
+
+        If the value contains a string, Angular displays
+        that message to the user.
+    -->
+    @if (errorMessage(); as message) {
+
+    <p role="alert">
+        {{ message }}
+    </p>
+
+    }
+
+
+
+    <!--
+        Display the patient records returned by ASP.NET Core.
+
+        @for is Angular's built-in template control flow
+        for iterating over a collection.
+
+        Each patient is a PatientResponse object.
+    -->
+    <!--
+        Display search results only after the API
+        has successfully completed a patient search.
+
+        Before the first search, hasSearched is false,
+        so this entire section is hidden.
+    -->
+    @if (hasSearched()) {
+
+        <section>
+            <h3>Search Results</h3>
+
+            <!--
+            Iterate through the patient records returned
+            by the ASP.NET Core API.
+            -->
+            @for (patient of patients(); track patient.nhsNumber) {
+
+            <div>
+                <p>
+                <strong>NHS Number:</strong>
+                {{ patient.nhsNumber }}
+                </p>
+
+                <p>
+                <strong>First Name:</strong>
+                {{ patient.firstName }}
+                </p>
+
+                <p>
+                <strong>Last Name:</strong>
+                {{ patient.lastName }}
+                </p>
+            </div>
+
+    } @empty {
+
+            <!--
+                Display this only when a successful search
+                returns zero patient records.
+            -->
+            <p>No matching patients found.</p>
+
+            }
+        </section>
+
+    }
+</section>
