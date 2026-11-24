@@ -7,9 +7,9 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using HealthcareManagement.Api.Integrations;
 
 var builder = WebApplication.CreateBuilder(args);
-
 
 
 //
@@ -33,7 +33,86 @@ builder.Services
     .ValidateOnStart();
 
 
+//
+// STAGE 12.2 — Ollama configuration registration
+//
+// Register OllamaOptions with the ASP.NET Core Options
+// infrastructure.
+//
+// Bind() reads the "Ollama" configuration section and
+// populates the strongly typed C# properties.
+//
+// ValidateDataAnnotations() activates the [Required]
+// and [Url] validation attributes in OllamaOptions.
+//
+// ValidateOnStart() checks the configuration during
+// application startup, rather than waiting until the
+// settings are first accessed.
+//
+// This checks configuration validity, not whether
+// the Ollama server is currently reachable.
+//
+builder.Services
+    .AddOptions<HealthcareManagement.Api.Configuration.OllamaOptions>()
+    .Bind(builder.Configuration.GetSection("Ollama"))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
+
+//
+// STAGE 12.2 — Register OllamaClient as a typed HTTP client
+//
+// AddHttpClient<OllamaClient>() registers the client
+// with ASP.NET Core's dependency injection container.
+//
+// The HTTP client factory creates HttpClient and
+// supplies it to the OllamaClient constructor.
+//
+// The configuration callback reads OllamaOptions
+// and uses BaseUrl to configure HttpClient.BaseAddress.
+//
+// We do not add automatic retries at this stage,
+// because repeating AI inference requests can
+// waste processing time and resources.
+//
+builder.Services
+    // Register OllamaClient.
+    .AddHttpClient<
+        HealthcareManagement.Api.Integrations.OllamaClient>(
+        (serviceProvider, httpClient) =>
+        {
+            // Retrieve the validated Ollama configuration
+            // through the ASP.NET Core Options infrastructure.
+            var options = serviceProvider
+                .GetRequiredService<
+                    Microsoft.Extensions.Options.IOptions<
+                        HealthcareManagement.Api.Configuration.OllamaOptions>>()
+                .Value;
+
+            // Configure the HTTP client to communicate
+            // with the Ollama server.
+            //
+            // Ensure the base URL ends with a slash so
+            // relative paths such as "api/generate"
+            // are combined correctly.
+            httpClient.BaseAddress = new Uri(
+                options.BaseUrl.TrimEnd('/') + "/");
+
+            // AI inference may take longer than a
+            // conventional HTTP API request.
+            //
+            // This is an initial development timeout.
+            // We will evaluate it using actual inference tests.
+            httpClient.Timeout = TimeSpan.FromMinutes(2);
+        });
+
+// STEP 42R.5 — Register the shared AI service.
+//
+// AiService depends on OllamaClient.
+// Both must be registered before builder.Build().
+
+builder.Services.AddScoped<
+    HealthcareManagement.Api.Integrations.AiService>();
 
 
 // Register service and repository implementations with dependency injection
@@ -98,7 +177,7 @@ builder.Services
         // provided the total timeout has not been reached.
         options.AttemptTimeout.Timeout =
             TimeSpan.FromSeconds(2);
-    });
+        });
 
 
 /*
@@ -194,7 +273,12 @@ builder.Services
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = configuredSigningKey
                 };
-        });
+        })
+
+        // STEP 42T.6A — Force JWT options initialization at startup.
+        // Detect missing mandatory JWT configuration before
+        // the application begins accepting HTTP requests.
+        .ValidateOnStart();
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -238,8 +322,6 @@ builder.Services.Configure<
 
 
 var app = builder.Build();
-
-
 
 
 
@@ -777,11 +859,191 @@ app.MapGet("/admin-test", () =>
 })
 .RequireAuthorization("AdministratorOnly");
 
+
+
+//
+// STAGE 12.2 — Development-only Ollama inference test
+//
+if (app.Environment.IsDevelopment())
+{
+
+    // STEP 42R.1 — Development-only Ollama inference test.
+    //
+    // PURPOSE:
+    // Verify the complete C# -> AiService -> OllamaClient
+    // -> Ollama -> AiService -> C# response flow.
+    //
+    // This endpoint will be removed after testing.
+    //
+    // The endpoint no longer constructs Ollama requests,
+    // sends HTTP requests or deserializes Ollama JSON.
+    // Those responsibilities now belong to AiService
+    // and OllamaClient.
+
+    app.MapGet(
+        "/dev/ollama-test",
+        async (
+           [Microsoft.AspNetCore.Mvc.FromServices]
+            HealthcareManagement.Api.Integrations.AiService aiService,
+            CancellationToken cancellationToken) =>
+        {
+            // STEP 1 — Define our synthetic test question.
+            //
+            // Preserve the original test prompt so that
+            // we can compare the new implementation with
+            // the previously working GET endpoint.
+            string question =
+                "Explain ASP.NET Core in one sentence.";
+
+            try
+            {
+                // STEP 2 — Call the shared AI service.
+                //
+                // SOURCE:
+                // question contains the prompt.
+                //
+                // OPERATION:
+                // AiService.AskAsync() constructs the
+                // Ollama request, calls OllamaClient,
+                // processes the HTTP response, and
+                // validates the generated answer.
+                //
+                // DESTINATION:
+                // result is an AiAnswerResult containing
+                // Model, Answer and Done.
+                var result = await aiService.AskAsync(
+                    question,
+                    cancellationToken);
+
+                // STEP 3 — Return the successful result.
+                //
+                // Preserve the original GET endpoint's
+                // response properties.
+                return Results.Json(new
+                {
+                    Model = result.Model,
+                    Answer = result.Answer,
+                    Done = result.Done
+                });
+            }
+            catch (
+                HealthcareManagement.Api.Integrations.AiUpstreamException)
+            {
+                // STEP 4 — Handle an upstream AI failure.
+                //
+                // AiService has classified the failure and
+                // recorded structured diagnostic information.
+                //
+                // The endpoint is responsible only for
+                // translating the exception into HTTP 502.
+                //
+                // Do not expose the upstream exception
+                // message directly to the API caller.
+                return Results.Problem(
+                    detail: "The AI service is currently unavailable.",
+                    statusCode: 502);
+            }
+        });
+    }
+
+
+
+// STEP 42S.1 — Receive, validate and process an AI question.
+//
+// AiAskRequest is the type of object ASP.NET Core creates
+// by deserializing the incoming HTTP JSON request body.
+//
+// AiService is obtained from dependency injection.
+//
+// CancellationToken allows request cancellation
+// to propagate through the AI processing pipeline.
+
+app.MapPost(
+    "/api/ai/ask",
+    async (
+        AiAskRequest request,
+        [Microsoft.AspNetCore.Mvc.FromServices]
+        HealthcareManagement.Api.Integrations.AiService aiService,
+        CancellationToken cancellationToken) =>
+    {
+        // STEP 1 — Extract the incoming question.
+        //
+        // SOURCE: request.Question.
+        // DESTINATION: Local question variable.
+
+        string question = request.Question;
+
+        // STEP 2 — Validate the incoming question.
+        //
+        // Reject null, empty or whitespace-only text.
+        //
+        // This preserves our original Step 41E validation.
+
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            return Results.BadRequest(
+                "A question must be provided.");
+        }
+
+        try
+        {
+            // STEP 3 — Pass the question to AiService.
+            //
+            // SOURCE:
+            // question contains the caller's question.
+            //
+            // OPERATION:
+            // AskAsync constructs the Ollama request,
+            // communicates through OllamaClient,
+            // processes the response and validates
+            // the generated answer.
+            //
+            // DESTINATION:
+            // result contains the AiAnswerResult.
+
+            var result = await aiService.AskAsync(
+                question,
+                cancellationToken);
+
+            // STEP 4 — Return the generated AI answer.
+            //
+            // Return the same structured response
+            // as our working GET endpoint.
+
+            return Results.Json(new
+            {
+                Model = result.Model,
+                Answer = result.Answer,
+                Done = result.Done
+            });
+        }
+        catch (HealthcareManagement.Api.Integrations.AiUpstreamException)
+        {
+            // STEP 5 — Handle upstream AI failures.
+            //
+            // AiService has classified the failure and
+            // recorded structured diagnostic information.
+            //
+            // The endpoint is responsible only for
+            // translating the exception into HTTP 502.
+            //
+            // Do not expose the upstream exception
+            // message directly to the API caller.
+
+            return Results.Problem(
+                detail: "The AI service is currently unavailable.",
+                statusCode: 502);
+        }
+    }
+)
+    // STEP 42T.1A — Require JWT authentication.
+    // Reject unauthenticated callers before
+    // the AI endpoint executes.
+    .RequireAuthorization();
+
+
 // Start the application.
 app.Run();
-
-
-
 
 public partial class Program
 {
