@@ -979,10 +979,10 @@ app.MapPost(
         //
         // This preserves our original Step 41E validation.
 
-        if (string.IsNullOrWhiteSpace(question))
+        if (string.IsNullOrWhiteSpace(question) || (question.Length > 500))
         {
             return Results.BadRequest(
-                "A question must be provided.");
+                "A question must be provided and must not exceed 500 characters.");
         }
 
         try
