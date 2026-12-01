@@ -17,7 +17,7 @@ public class OllamaOptions
     // The HTTP address of the Ollama server.
     //
     // Example:
-    // http://172.16.204.1:11434
+    // http://localhost:11434
     //
     // [Required] ensures the configured value
     // is not null, empty or whitespace.
