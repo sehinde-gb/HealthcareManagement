@@ -486,3 +486,8 @@ $RECYCLE.BIN/
 *.db
 # Local InterSystems ObjectScript VS Code configuration
 HealthcareManagement.Data/.vscode/settings.json
+# Local API IDE configuration
+HealthcareManagement.Api/.vscode/
+
+# Local application publishing output
+publish-output/
